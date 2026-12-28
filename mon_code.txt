@@ -1,0 +1,666 @@
+﻿
+===== .\app\Http\Controllers\Controller.php =====
+<?php
+
+namespace App\Http\Controllers;
+
+abstract class Controller
+{
+    //
+}
+
+
+===== .\app\Http\Controllers\EventController.php =====
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Event;
+use Illuminate\Http\Request;
+
+class EventController extends Controller
+{
+    public function index(Request $request)
+    {
+        $events = $request->user()->events()->withCount('guests')->latest()->get();
+
+        return view('events.index', compact('events'));
+    }
+
+    public function create()
+    {
+        return view('events.create');
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'type' => 'required|in:mariage,anniversaire,bapteme,autre',
+            'title' => 'required|string|max:150',
+            'starts_at' => 'required|date|after:now',
+            'location' => 'required|string|max:255',
+            'link_mode' => 'required|in:shared,personal',
+            'max_guests' => 'nullable|integer|min:1',
+            'rsvp_deadline' => 'nullable|date|before_or_equal:starts_at',
+        ]);
+
+        $data['requires_approval'] = $request->boolean('requires_approval');
+
+        $request->user()->events()->create($data);
+
+        return redirect()->route('events.index')->with('success', 'Événement créé.');
+    }
+
+    public function show(Request $request, Event $event)
+    {
+        abort_unless($event->user_id === $request->user()->id, 403);
+
+        $guests = $event->guests()->latest()->get();
+
+        return view('events.show', compact('event', 'guests'));
+    }
+}
+
+===== .\app\Http\Controllers\GuestController.php =====
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Event;
+use App\Models\Guest;
+use BaconQrCode\Renderer\Image\SvgImageBackEnd;
+use BaconQrCode\Renderer\ImageRenderer;
+use BaconQrCode\Renderer\RendererStyle\RendererStyle;
+use BaconQrCode\Writer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+
+class GuestController extends Controller
+{
+    public function store(Request $request, Event $event)
+    {
+        abort_unless($event->link_mode === 'shared', 404);
+
+        $data = $request->validate([
+            'last_name' => 'required|string|max:60',
+            'first_name' => 'required|string|max:60',
+            'photo' => 'required|image|max:2048',
+        ]);
+
+        if ($event->rsvp_deadline?->isPast()) {
+            return back()->withErrors(['photo' => 'Les inscriptions sont closes.']);
+        }
+
+        if ($event->max_guests && $event->guests()->count() >= $event->max_guests) {
+            return back()->withErrors(['photo' => 'Il n\'y a plus de places.']);
+        }
+
+        $guest = $event->guests()->create([
+            'last_name' => $data['last_name'],
+            'first_name' => $data['first_name'],
+            'photo_path' => $request->file('photo')->store('guests', 'public'),
+            'status' => $event->requires_approval ? 'pending' : 'confirmed',
+        ]);
+
+        return redirect()->route('badge.show', $guest);
+    }
+
+    public function badge(Guest $guest)
+    {
+        $writer = new Writer(new ImageRenderer(new RendererStyle(200, 1), new SvgImageBackEnd()));
+        $qr = 'data:image/svg+xml;base64,'.base64_encode($writer->writeString($guest->token));
+
+        return view('invitations.badge', compact('guest', 'qr'));
+    }
+
+    public function approve(Request $request, Event $event, Guest $guest)
+    {
+        abort_unless($event->user_id === $request->user()->id, 403);
+
+        $guest->update(['status' => 'confirmed']);
+
+        return back()->with('success', 'Invité validé.');
+    }
+
+    public function destroy(Request $request, Event $event, Guest $guest)
+    {
+        abort_unless($event->user_id === $request->user()->id, 403);
+
+        Storage::disk('public')->delete($guest->photo_path);
+        $guest->delete();
+
+        return back()->with('success', 'Invité supprimé.');
+    }
+}
+
+===== .\app\Http\Controllers\InvitationController.php =====
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Event;
+
+class InvitationController extends Controller
+{
+    public function shared(Event $event)
+    {
+        abort_unless($event->link_mode === 'shared', 404);
+
+        return view('invitations.show', compact('event'));
+    }
+}
+
+===== .\app\Models\Event.php =====
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
+
+class Event extends Model
+{
+    protected $fillable = [
+        'type', 'title', 'starts_at', 'location', 'link_mode',
+        'max_guests', 'rsvp_deadline', 'requires_approval',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'starts_at' => 'datetime',
+            'rsvp_deadline' => 'datetime',
+            'requires_approval' => 'boolean',
+        ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (Event $event) {
+            $event->slug = Str::slug($event->title).'-'.Str::lower(Str::random(8));
+        });
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function guests(): \Illuminate\Database\Eloquent\Relations\HasMany
+{
+    return $this->hasMany(Guest::class);
+}
+}
+
+===== .\app\Models\Guest.php =====
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
+
+class Guest extends Model
+{
+    protected $fillable = ['last_name', 'first_name', 'photo_path', 'status'];
+
+    protected static function booted(): void
+    {
+        static::creating(fn (Guest $guest) => $guest->token = (string) Str::uuid());
+    }
+
+    public function event(): BelongsTo
+    {
+        return $this->belongsTo(Event::class);
+    }
+}
+
+===== .\app\Models\User.php =====
+<?php
+
+namespace App\Models;
+
+use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Laravel\Fortify\Contracts\PasskeyUser;
+use Laravel\Fortify\PasskeyAuthenticatable;
+use Laravel\Fortify\TwoFactorAuthenticatable;
+
+/**
+ * @property int $id
+ * @property string $name
+ * @property string $email
+ * @property Carbon|null $email_verified_at
+ * @property string $password
+ * @property string|null $two_factor_secret
+ * @property string|null $two_factor_recovery_codes
+ * @property Carbon|null $two_factor_confirmed_at
+ * @property string|null $remember_token
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ */
+#[Fillable(['name', 'email', 'password'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
+{
+    /** @use HasFactory<UserFactory> */
+    use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+        ];
+    }
+
+    /**
+     * Get the user's initials
+     */
+    public function initials(): string
+    {
+        $initials = Str::initials($this->name, true);
+
+        return Str::length($initials) > 1
+            ? Str::substr($initials, 0, 1).Str::substr($initials, -1)
+            : $initials;
+    }
+
+    public function events(): \Illuminate\Database\Eloquent\Relations\HasMany
+{
+    return $this->hasMany(Event::class);
+}
+}
+
+
+===== .\database\migrations\0001_01_01_000000_create_users_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('password');
+            $table->rememberToken();
+            $table->timestamps();
+        });
+
+        Schema::create('password_reset_tokens', function (Blueprint $table) {
+            $table->string('email')->primary();
+            $table->string('token');
+            $table->timestamp('created_at')->nullable();
+        });
+
+        Schema::create('sessions', function (Blueprint $table) {
+            $table->string('id')->primary();
+            $table->foreignId('user_id')->nullable()->index();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->longText('payload');
+            $table->integer('last_activity')->index();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('users');
+        Schema::dropIfExists('password_reset_tokens');
+        Schema::dropIfExists('sessions');
+    }
+};
+
+
+===== .\database\migrations\0001_01_01_000001_create_cache_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('cache', function (Blueprint $table) {
+            $table->string('key')->primary();
+            $table->mediumText('value');
+            $table->bigInteger('expiration')->index();
+        });
+
+        Schema::create('cache_locks', function (Blueprint $table) {
+            $table->string('key')->primary();
+            $table->string('owner');
+            $table->bigInteger('expiration')->index();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('cache');
+        Schema::dropIfExists('cache_locks');
+    }
+};
+
+
+===== .\database\migrations\0001_01_01_000002_create_jobs_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('queue')->index();
+            $table->longText('payload');
+            $table->unsignedSmallInteger('attempts');
+            $table->unsignedInteger('reserved_at')->nullable();
+            $table->unsignedInteger('available_at');
+            $table->unsignedInteger('created_at');
+        });
+
+        Schema::create('job_batches', function (Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('name');
+            $table->integer('total_jobs');
+            $table->integer('pending_jobs');
+            $table->integer('failed_jobs');
+            $table->longText('failed_job_ids');
+            $table->mediumText('options')->nullable();
+            $table->integer('cancelled_at')->nullable();
+            $table->integer('created_at');
+            $table->integer('finished_at')->nullable();
+        });
+
+        Schema::create('failed_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('uuid')->unique();
+            $table->string('connection');
+            $table->string('queue');
+            $table->longText('payload');
+            $table->longText('exception');
+            $table->timestamp('failed_at')->useCurrent();
+
+            $table->index(['connection', 'queue', 'failed_at']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('jobs');
+        Schema::dropIfExists('job_batches');
+        Schema::dropIfExists('failed_jobs');
+    }
+};
+
+
+===== .\database\migrations\2024_01_01_000000_create_passkeys_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('passkeys', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->string('name');
+            $table->string('credential_id')->unique();
+            $table->json('credential');
+            $table->timestamp('last_used_at')->nullable();
+            $table->timestamps();
+
+            $table->index('user_id');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('passkeys');
+    }
+};
+
+
+===== .\database\migrations\2025_08_14_170933_add_two_factor_columns_to_users_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->text('two_factor_secret')->after('password')->nullable();
+            $table->text('two_factor_recovery_codes')->after('two_factor_secret')->nullable();
+            $table->timestamp('two_factor_confirmed_at')->after('two_factor_recovery_codes')->nullable();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->dropColumn([
+                'two_factor_secret',
+                'two_factor_recovery_codes',
+                'two_factor_confirmed_at',
+            ]);
+        });
+    }
+};
+
+
+===== .\database\migrations\2026_12_22_144419_create_events_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+   public function up(): void
+{
+    Schema::create('events', function (Blueprint $table) {
+        $table->id();
+        $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+        $table->string('type');
+        $table->string('title');
+        $table->dateTime('starts_at');
+        $table->string('location');
+        $table->string('slug')->unique();
+        $table->enum('link_mode', ['shared', 'personal'])->default('shared');
+        $table->unsignedInteger('max_guests')->nullable();
+        $table->dateTime('rsvp_deadline')->nullable();
+        $table->boolean('requires_approval')->default(false);
+        $table->timestamps();
+    });
+}
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('events');
+    }
+};
+
+
+===== .\database\migrations\2026_12_22_160039_create_guests_table.php =====
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('guests', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('event_id')->constrained()->cascadeOnDelete();
+            $table->uuid('token')->unique();
+            $table->string('last_name');
+            $table->string('first_name');
+            $table->string('photo_path');
+            $table->string('status')->default('confirmed');
+            $table->dateTime('checked_in_at')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('guests');
+    }
+};
+
+===== .\routes\console.php =====
+<?php
+
+use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Artisan;
+
+Artisan::command('inspire', function () {
+    $this->comment(Inspiring::quote());
+})->purpose('Display an inspiring quote');
+
+
+===== .\routes\settings.php =====
+<?php
+
+use App\Livewire\Settings\Appearance;
+use App\Livewire\Settings\Profile;
+use App\Livewire\Settings\Security;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware(['auth'])->group(function () {
+    Route::redirect('settings', 'settings/profile');
+
+    Route::livewire('settings/profile', Profile::class)->name('profile.edit');
+});
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::livewire('settings/appearance', Appearance::class)->name('appearance.edit');
+
+    Route::livewire('settings/security', Security::class)
+        ->middleware([
+            'password.confirm',
+        ])
+        ->name('security.edit');
+});
+
+Route::get('.well-known/passkey-endpoints', function () {
+    return response()->json([
+        'enroll' => route('security.edit'),
+        'manage' => route('security.edit'),
+    ]);
+})->name('well-known.passkeys');
+
+
+===== .\routes\web.php =====
+<?php
+
+use App\Http\Controllers\EventController;
+use App\Http\Controllers\GuestController;
+use App\Http\Controllers\InvitationController;
+use Illuminate\Support\Facades\Route;
+
+Route::view('/', 'welcome')->name('home');
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::view('dashboard', 'dashboard')->name('dashboard');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::resource('events', EventController::class)
+        ->only(['index', 'create', 'store', 'show']);
+
+    Route::scopeBindings()->group(function () {
+        Route::patch('events/{event}/guests/{guest}', [GuestController::class, 'approve'])
+            ->name('guests.approve');
+        Route::delete('events/{event}/guests/{guest}', [GuestController::class, 'destroy'])
+            ->name('guests.destroy');
+    });
+});
+
+Route::get('/e/{event:slug}', [InvitationController::class, 'shared'])->name('invitations.shared');
+Route::post('/e/{event:slug}', [GuestController::class, 'store'])
+    ->middleware('throttle:10,1')->name('guests.store');
+Route::get('/badge/{guest:token}', [GuestController::class, 'badge'])->name('badge.show');
+
+require __DIR__.'/settings.php';

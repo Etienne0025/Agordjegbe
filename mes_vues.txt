@@ -1,0 +1,261 @@
+﻿
+===== create.blade.php =====
+<x-layouts::app title="Nouvel événement">
+    <form method="POST" action="{{ route('events.store') }}" class="max-w-xl space-y-4">
+        @csrf
+
+        @if ($errors->any())
+            <ul class="text-red-600">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        @endif
+
+        <label class="block">Type
+            <select name="type" class="w-full rounded border p-2 dark:bg-zinc-800">
+                @foreach (['mariage' => 'Mariage', 'anniversaire' => 'Anniversaire', 'bapteme' => 'Baptême', 'autre' => 'Autre'] as $value => $label)
+                    <option value="{{ $value }}" @selected(old('type') === $value)>{{ $label }}</option>
+                @endforeach
+            </select>
+        </label>
+
+        <label class="block">Titre
+            <input name="title" value="{{ old('title') }}" required class="w-full rounded border p-2">
+        </label>
+
+        <label class="block">Date et heure
+            <input type="datetime-local" name="starts_at" value="{{ old('starts_at') }}" required class="w-full rounded border p-2">
+        </label>
+
+        <label class="block">Lieu
+            <input name="location" value="{{ old('location') }}" required class="w-full rounded border p-2">
+        </label>
+
+        <label class="block">Type de lien
+            <select name="link_mode" class="w-full rounded border p-2 dark:bg-zinc-800">
+                <option value="shared" @selected(old('link_mode') === 'shared')>Lien partagé</option>
+                <option value="personal" @selected(old('link_mode') === 'personal')>Liens personnels</option>
+            </select>
+        </label>
+
+        <label class="block">Nombre maximal de places (facultatif)
+            <input type="number" min="1" name="max_guests" value="{{ old('max_guests') }}" class="w-full rounded border p-2">
+        </label>
+
+        <label class="block">Date limite de réponse (facultatif)
+            <input type="datetime-local" name="rsvp_deadline" value="{{ old('rsvp_deadline') }}" class="w-full rounded border p-2">
+        </label>
+
+        <label class="flex items-center gap-2">
+            <input type="checkbox" name="requires_approval" value="1" @checked(old('requires_approval'))>
+            Valider chaque invité avant de délivrer le badge
+        </label>
+
+        <button class="rounded bg-zinc-900 px-4 py-2 text-white dark:bg-white dark:text-zinc-900">Créer</button>
+    </form>
+</x-layouts::app>
+
+===== index.blade.php =====
+<x-layouts::app title="Mes événements">
+    <div class="space-y-4">
+        @if (session('success'))
+            <p class="text-green-600">{{ session('success') }}</p>
+        @endif
+
+        <a href="{{ route('events.create') }}" class="underline">+ Nouvel événement</a>
+
+        @forelse ($events as $event)
+            <div class="rounded border p-4">
+                <h2 class="font-semibold">{{ $event->title }}</h2>
+                <p>{{ $event->starts_at->format('d/m/Y à H:i') }} · {{ $event->location }}</p>
+
+                <a class="underline" href="{{ route('events.show', $event) }}">
+                    Invités ({{ $event->guests_count }})
+                </a>
+
+                @if ($event->link_mode === 'shared')
+                    <a class="ml-4 underline" target="_blank" href="{{ route('invitations.shared', $event) }}">
+                        Ouvrir l'invitation
+                    </a>
+                @endif
+            </div>
+        @empty
+            <p>Aucun événement pour le moment.</p>
+        @endforelse
+    </div>
+</x-layouts::app>
+
+===== show.blade.php =====
+<x-layouts::app title="Invités">
+    <div class="space-y-4">
+        <a class="underline" href="{{ route('events.index') }}">← Mes événements</a>
+
+        <h1 class="text-xl font-semibold">{{ $event->title }}</h1>
+
+        @if (session('success'))
+            <p class="text-green-600">{{ session('success') }}</p>
+        @endif
+
+        @forelse ($guests as $guest)
+            <div class="flex items-center gap-4 rounded border p-3">
+                <img src="{{ asset('storage/'.$guest->photo_path) }}" alt="" class="h-14 w-14 rounded-full object-cover">
+
+                <div class="flex-1">
+                    <p>{{ $guest->first_name }} {{ $guest->last_name }}</p>
+                    <p class="text-sm">{{ $guest->status === 'confirmed' ? 'Confirmé' : 'En attente' }}</p>
+                </div>
+
+                @if ($guest->status === 'pending')
+                    <form method="POST" action="{{ route('guests.approve', [$event, $guest]) }}">
+                        @csrf
+                        @method('PATCH')
+                        <button class="text-green-600 underline">Valider</button>
+                    </form>
+                @endif
+
+                <form method="POST" action="{{ route('guests.destroy', [$event, $guest]) }}"
+                      onsubmit="return confirm('Supprimer cet invité ?')">
+                    @csrf
+                    @method('DELETE')
+                    <button class="text-red-600 underline">Supprimer</button>
+                </form>
+            </div>
+        @empty
+            <p>Aucun invité pour le moment.</p>
+        @endforelse
+    </div>
+</x-layouts::app>
+
+===== badge.blade.php =====
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mon badge</title>
+</head>
+<body style="margin:0; padding:1rem; background:#f3ead9; text-align:center; font-family:Georgia,serif">
+    @if ($guest->status !== 'confirmed')
+        <p>Votre inscription attend la validation de l'organisateur. Gardez l'adresse de cette page.</p>
+    @else
+        <canvas id="badge" width="600" height="900" style="width:min(360px,100%)"></canvas>
+        <p><button id="download">Télécharger mon badge</button></p>
+
+        <script>
+            const canvas = document.getElementById('badge');
+            const ctx = canvas.getContext('2d');
+            const load = src => new Promise((ok, ko) => {
+                const img = new Image();
+                img.onload = () => ok(img);
+                img.onerror = ko;
+                img.src = src;
+            });
+
+            Promise.all([
+                load(@json('/storage/'.$guest->photo_path)),
+                load(@json($qr)),
+            ]).then(([photo, qr]) => {
+                ctx.fillStyle = '#fffdf8';
+                ctx.fillRect(0, 0, 600, 900);
+                ctx.fillStyle = '#5a4420';
+                ctx.textAlign = 'center';
+                ctx.font = 'bold 36px Georgia';
+                ctx.fillText(@json($guest->event->title), 300, 70, 560);
+
+                const side = Math.min(photo.width, photo.height);
+                ctx.drawImage(photo, (photo.width - side) / 2, (photo.height - side) / 2, side, side, 125, 110, 350, 350);
+
+                ctx.font = '34px Georgia';
+                ctx.fillText(@json($guest->first_name.' '.$guest->last_name), 300, 525, 560);
+                ctx.font = '26px Georgia';
+                ctx.fillText(@json($guest->event->starts_at->format('d/m/Y à H:i')), 300, 575);
+                ctx.fillText(@json($guest->event->location), 300, 615, 560);
+                ctx.drawImage(qr, 200, 650, 200, 200);
+            });
+
+            document.getElementById('download').onclick = () => {
+                const link = document.createElement('a');
+                link.download = 'badge.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+            };
+        </script>
+    @endif
+</body>
+</html>
+
+===== show.blade.php =====
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ $event->title }}</title>
+    <meta property="og:title" content="💌 {{ $event->title }}">
+    <meta property="og:description" content="Vous avez reçu une invitation. Touchez pour l'ouvrir.">
+    <meta property="og:image" content="{{ asset('images/envelope.jpg') }}">
+    <style>
+        body { margin:0; min-height:100vh; display:grid; place-items:center; background:#f3ead9; font-family:Georgia,serif; text-align:center; color:#5a4420; }
+        .envelope { position:relative; width:300px; height:200px; background:#e6d3ac; border:0; cursor:pointer; perspective:800px; }
+        .flap { position:absolute; inset:0 0 auto; height:110px; background:#d8bf8c; clip-path:polygon(0 0,100% 0,50% 100%); transform-origin:top; transition:transform .8s; }
+        .seal { position:absolute; top:80px; left:122px; width:56px; height:56px; border-radius:50%; background:#a8792b; color:#fff; line-height:56px; font-size:24px; transition:opacity .3s; }
+        .open .flap { transform:rotateX(180deg); }
+        .open .seal { opacity:0; }
+        .card { box-sizing:border-box; width:min(340px,90vw); margin:1rem 0; padding:2rem 1rem; background:#fffdf8; border-radius:12px; animation:rise .8s ease; }
+        .form { display:grid; gap:.8rem; margin-top:1.5rem; }
+        .form input { box-sizing:border-box; width:100%; padding:.7rem; border:1px solid #d8bf8c; border-radius:8px; font:inherit; }
+        .form button { padding:.8rem; border:0; border-radius:8px; background:#a8792b; color:#fff; font:inherit; cursor:pointer; }
+        .error { margin:0; color:#b00020; }
+        [hidden] { display:none; }
+        @keyframes rise { from { opacity:0; transform:translateY(40px); } }
+    </style>
+</head>
+<body>
+    <button type="button" class="envelope" id="envelope" aria-label="Ouvrir l'invitation">
+        <span class="flap"></span>
+        <span class="seal">♥</span>
+    </button>
+
+    <main class="card" id="card" hidden>
+        <p>Vous êtes invité(e)</p>
+        <h1>{{ $event->title }}</h1>
+        <p>{{ $event->starts_at->locale('fr')->translatedFormat('l j F Y, H\hi') }}</p>
+        <p>{{ $event->location }}</p>
+
+        <form class="form" method="POST" action="{{ route('guests.store', $event) }}" enctype="multipart/form-data">
+            @csrf
+
+            @foreach ($errors->all() as $error)
+                <p class="error">{{ $error }}</p>
+            @endforeach
+
+            <input name="last_name" value="{{ old('last_name') }}" placeholder="Nom" required>
+            <input name="first_name" value="{{ old('first_name') }}" placeholder="Prénom" required>
+
+            <label>
+                Votre photo (2 Mo maximum)
+                <input type="file" name="photo" accept="image/*" required>
+            </label>
+
+            <button type="submit">Je confirme ma présence</button>
+        </form>
+    </main>
+
+    <script>
+        const envelope = document.getElementById('envelope');
+
+        envelope.addEventListener('click', () => {
+            envelope.classList.add('open');
+            setTimeout(() => {
+                envelope.hidden = true;
+                document.getElementById('card').hidden = false;
+            }, 900);
+        });
+
+        @if ($errors->any())
+            envelope.click();
+        @endif
+    </script>
+</body>
+</html>
