@@ -14,7 +14,7 @@ class Event extends Model
         'max_guests', 'rsvp_deadline', 'requires_approval',
         'person1_name', 'person1_photo', 'person2_name', 'person2_photo',
         'story', 'program', 'dress_code',
-        'person1_family', 'person2_family', 'ceremonies', 'contacts', 'color_main', 'color_accent', 'card_image', 'template',
+        'person1_family', 'person2_family', 'ceremonies', 'contacts', 'color_main', 'color_accent', 'card_image', 'template', 'cover_photo', 'age',
     ];
 
     protected function casts(): array
@@ -69,7 +69,7 @@ class Event extends Model
     // Toutes les images de l'événement (pour les effacer avec lui)
     public function files(): array
     {
-        return array_values(array_filter([...$this->photos(), $this->card_image]));
+        return array_values(array_filter([...$this->photos(), $this->card_image, $this->cover_photo]));
     }
 
     public function mainColor(): string

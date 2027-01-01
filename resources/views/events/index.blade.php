@@ -55,6 +55,7 @@
                         <div class="ml-actions">
                             <a href="{{ route('events.show', $event) }}"><x-ico name="users"/> Invités ({{ $event->guests_count }})</a>
                             <a href="{{ route('events.scan', $event) }}"><x-ico name="scan"/> Scanner</a>
+                            <a href="{{ route('events.video', [$event, 'auto' => 1]) }}">Télécharger la vidéo</a>
                             <a href="{{ route('events.edit', $event) }}">Modifier</a>
                             @if ($event->link_mode === 'shared')
                                 <a target="_blank" href="{{ route('invitations.shared', $event) }}">Voir l’invitation</a>

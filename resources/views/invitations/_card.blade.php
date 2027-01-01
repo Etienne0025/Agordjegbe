@@ -5,6 +5,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $event->title }}</title>
+    <meta property="og:image" content="{{ asset('images/envelope.jpg') }}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
     <meta property="og:title" content="{{ $event->title }}">
     <meta property="og:description" content="Vous avez reçu une invitation. Touchez pour l’ouvrir.">
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600&family=Cinzel:wght@500&family=Montserrat:wght@400;800&family=Great+Vibes&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
@@ -220,6 +223,50 @@
         .tpl-pagne .intro { padding:1.5rem; border-radius:24px; background:#fff8ea; color:#3b1d0f; }
         .tpl-pagne .card .arch { outline:0; border:10px solid transparent; border-radius:24px; background:linear-gradient(#fff8ea,#fff8ea) padding-box, repeating-linear-gradient(45deg,var(--main) 0 12px,#e3a21a 12px 24px,var(--accent) 24px 36px) border-box; }
         .tpl-pagne .leaf { display:none; }
+        /* Rideau kraft */
+        .curtain { position:fixed; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1.2rem; color:#3b2a18; }
+        .curtain.leave { opacity:1; transform:none; }
+        .curtain .f { position:absolute; inset:0; z-index:-1; transition:transform 1.6s .5s cubic-bezier(.7,0,.3,1); filter:drop-shadow(0 0 12px rgba(0,0,0,.3)); }
+        .curtain .f::before { content:""; position:absolute; inset:0; background:var(--kraft); clip-path:var(--clip); }
+        .curtain .left { --kraft:#c2a17a; --clip:polygon(0 0,50% 50%,0 100%); }
+        .curtain .right { --kraft:#b8966e; --clip:polygon(100% 0,50% 50%,100% 100%); }
+        .curtain .bottom { --kraft:#cdae88; --clip:polygon(0 100%,50% 47%,100% 100%); }
+        .curtain .top { --kraft:#d5b892; --clip:polygon(0 0,100% 0,50% 54%); }
+        .curtain .to, .curtain .hint { padding:.5rem 1.2rem; border-radius:12px; background:rgba(255,250,240,.85); }
+        .wax { width:120px; height:120px; border:6px solid #bd9750; border-radius:50%; background:radial-gradient(circle at 35% 30%,#d9b86f,#a8823c); color:#fff; font:600 2rem 'Cormorant Garamond',serif; cursor:pointer; box-shadow:0 8px 18px rgba(0,0,0,.35); animation:beat 1.6s infinite; }
+        .curtain:has(.open) { background:transparent; pointer-events:none; }
+        .curtain:has(.open) .left { transform:translateX(-110%); }
+        .curtain:has(.open) .right { transform:translateX(110%); }
+        .curtain:has(.open) .bottom { transform:translateY(110%); }
+        .curtain:has(.open) .top { transform:translateY(-110%); }
+        .curtain:has(.open) .wax, .curtain:has(.open) .to, .curtain:has(.open) .hint { opacity:0; transition:opacity .4s; animation:none; }
+        .type-deuil .curtain .f::before { filter:grayscale(1); }
+
+        /* Grande photo */
+        .card .hero { position:relative; padding:0; margin-bottom:1rem; min-height:92vh; display:flex; flex-direction:column; justify-content:flex-end; overflow:hidden; border-radius:20px; background:var(--main); }
+        .shots { position:absolute; inset:0; display:flex; }
+        .shots img { flex:1; min-width:0; height:100%; object-fit:cover; filter:grayscale(1); animation:zoom 14s ease-out both; }
+        .over { position:relative; padding:8rem 1rem 1.5rem; background:linear-gradient(transparent,#fffdf8 30%); color:#2b2420; }
+        .script { font:400 3rem/1.1 'Great Vibes',cursive; }
+        .over h1 { font:600 clamp(2.2rem,11vw,3.2rem)/1.2 'Cormorant Garamond',serif; color:var(--accent); }
+        .when { margin:.8rem 0; font-weight:700; }
+        .part { font:400 3rem/1.2 'Great Vibes',cursive; margin-bottom:1rem; }
+
+        /* Ligne du temps */
+        .card .panels { display:block; margin-left:.6rem; padding-left:1.3rem; border-left:3px solid var(--gold); text-align:left; }
+        .card .panels .ceremony { position:relative; margin:0 0 1.8rem; padding:0; background:none; color:inherit; animation:none; }
+        .card .panels .ceremony::before { content:""; position:absolute; left:calc(-1.3rem - 10px); top:.5rem; width:11px; height:11px; border:3px solid var(--gold); border-radius:50%; background:#fff; }
+        .card .panels h3 { color:var(--accent); font-size:1.6rem; }
+        .card .panels .hour { position:static; display:inline-block; padding:0; background:none; }
+        .card .panels big { font-size:1.6rem; }
+
+        .finale { position:relative; margin:1.5rem 0 0; border-radius:20px; overflow:hidden; }
+        .finale img { display:block; width:100%; max-height:80vh; object-fit:cover; }
+        .finale figcaption { position:absolute; inset:auto 0 0; padding:3rem 1rem 1.2rem; background:linear-gradient(transparent,rgba(30,18,10,.85)); color:#fff; font:400 2.6rem 'Great Vibes',cursive; }
+        .finale small { display:block; font:400 1rem Nunito,sans-serif; }
+        .type-deuil .finale img { filter:grayscale(1); }
+        .type-deuil .shots img, .type-deuil .wax { animation:none; }
+        @keyframes zoom { to { transform:scale(1.1); } }
     </style>
     @if (isset(\App\Support\Templates::EXTRA[$tpl]))
         @php [, $page, $cardBg, $ink, $gold, $font, $frame] = \App\Support\Templates::EXTRA[$tpl]; @endphp
@@ -245,19 +292,11 @@
         <path d="M12 21C-6 9 5-2 12 6c7-8 18 3 0 15z"/>
     @endif</symbol></svg>
 
-    <div class="intro" id="intro">
-        <p class="to">{{ $t['to'] }}{!! $guest ? ', <b>'.e($guest->first_name).'</b>' : '' !!}</p>
-        <button type="button" class="env" id="env" aria-label="Ouvrir l’invitation">
-            <i class="back"></i>
-            <span class="letter">
-                <small>{{ $t['label'] }}</small>
-                <strong>{{ $event->honorees() }}</strong>
-                <small>{{ $event->starts_at->format('d . m . Y') }}</small>
-            </span>
-            <i class="front"></i><i class="flap"></i>
-            <span class="seal">{{ collect([$event->person1_name, $event->person2_name])->filter()->map(fn ($n) => mb_strtoupper(mb_substr($n, 0, 1)))->join('&') ?: $t['seal'] }}</span>
-        </button>
-        <p class="hint">— Touchez le sceau —</p>
+    <div class="intro curtain" id="intro">
+        <i class="f left"></i><i class="f right"></i><i class="f bottom"></i><i class="f top"></i>
+        <p class="to">{{ $t['to'] }}{!! $guest ? '<br><b>'.e($guest->first_name).'</b>' : '' !!}</p>
+        <button type="button" class="wax" id="env" aria-label="Ouvrir l’invitation">{{ collect([$event->person1_name, $event->person2_name])->filter()->map(fn ($n) => mb_strtoupper(mb_substr($n, 0, 1)))->join('&') ?: $t['seal'] }}</button>
+        <p class="hint">Touchez le sceau</p>
     </div>
 
     @php
@@ -277,39 +316,21 @@
             <img class="own-card" data-a="zoom" src="{{ asset('storage/'.$event->card_image) }}" alt="Invitation : {{ $event->title }}">
         @endif
 
-        <section class="arch">
-            @if (in_array($event->type, ['mariage', 'bapteme']))
-            <i class="leaf top"></i><i class="leaf bottom"></i>
-            @endif
-            @if ($event->type === 'mariage')
-            <svg class="top-rings" viewBox="0 0 150 100" aria-hidden="true"><circle cx="55" cy="50" r="38"/><circle cx="95" cy="50" r="38"/></svg>
-            @endif
-            <p class="small" data-a="up">{{ $t['intro'] }}</p>
-            <h1 data-a="zoom">{!! $people->isEmpty() ? e($event->title) : $people->map(fn ($p) => e($p['first']))->join('<em>&amp;</em>') !!}</h1>
-            <p data-a="up"><i>{{ $t['invite'] }}</i></p>
-            @if ($ceremonies->isNotEmpty())
-                <ul class="agenda">
-                    @foreach ($ceremonies as $ceremony)
-                        <li data-a="{{ $loop->odd ? 'left' : 'right' }}">
-                            <b>{{ $ceremony['title'] }}</b>
-                            <span>{{ ucfirst($ceremony['when']->locale('fr')->translatedFormat('l j F Y')) }} à {{ $ceremony['when']->format('H\hi') }}</span>
-                        </li>
-                    @endforeach
-                </ul>
-            @else
-            <div class="bigdate" data-a="up">
-                <span>{{ $event->starts_at->locale('fr')->translatedFormat('l') }}</span>
-                <b>{{ $event->starts_at->format('d') }}</b>
-                <span>{{ $event->starts_at->locale('fr')->translatedFormat('M Y') }}</span>
-            </div>
-            <p class="small" data-a="up">{{ $event->location }}</p>
-            @endif
-            <div class="couple" data-a="spin">
-                @foreach ($event->photos() as $path)
+        @php $covers = $event->cover_photo ? [$event->cover_photo] : $event->photos(); @endphp
+        <section class="hero">
+            <div class="shots">
+                @foreach ($covers as $path)
                     <img src="{{ asset('storage/'.$path) }}" alt="">
                 @endforeach
             </div>
-            <p class="small scroll">Faites défiler</p>
+            <div class="over">
+                <p class="script" data-a="up">{{ mb_strtolower($t['label']) }}</p>
+                <p class="small" data-a="up">{{ $t['intro'] }}</p>
+                <h1 data-a="zoom">{{ $people->isEmpty() ? $event->title : $people->pluck('first')->join(' & ') }}</h1>
+                <p data-a="up"><i>{{ $t['invite'] }}</i></p>
+                <p class="when" data-a="up">{{ ucfirst($event->starts_at->locale('fr')->translatedFormat('l j F Y')) }} à {{ $event->starts_at->format('H\hi') }}</p>
+                <p class="small scroll">Faites défiler</p>
+            </div>
         </section>
 
         <section class="save">
@@ -347,6 +368,7 @@
         </section>
 
         <section class="details">
+            <h2 class="part" data-a="zoom">{{ $event->type === 'deuil' ? 'Le recueillement' : 'Le grand jour' }}</h2>
             <div class="families">
                 @foreach ($people as $p)
                     <div data-a="{{ $loop->first ? 'left' : 'right' }}">
@@ -393,6 +415,11 @@
 
         <p data-a="up"><a class="pill" target="_blank" href="https://calendar.google.com/calendar/render?action=TEMPLATE&text={{ urlencode($event->title) }}&dates={{ $event->starts_at->copy()->utc()->format('Ymd\THis\Z') }}/{{ $event->starts_at->copy()->addHours(3)->utc()->format('Ymd\THis\Z') }}&location={{ urlencode($event->location) }}">Ajouter à mon agenda</a></p>
 
+        <h2 class="part" data-a="zoom">{{ $event->type === 'deuil' ? 'Votre présence' : 'Serez-vous là ?' }}</h2>
+        @if ($event->rsvp_deadline)
+            <p data-a="up">Réponse attendue avant le {{ $event->rsvp_deadline->locale('fr')->translatedFormat('j F Y') }}</p>
+        @endif
+
         <form method="POST" action="{{ $action }}" enctype="multipart/form-data">
             @csrf
             @foreach ($errors->all() as $error)
@@ -412,6 +439,13 @@
 
             <button class="send">Je confirme ma présence</button>
         </form>
+
+        @if ($covers)
+            <figure class="finale" data-a="zoom">
+                <img src="{{ asset('storage/'.$covers[0]) }}" alt="">
+                <figcaption>{{ $event->honorees() }}<small>{{ $t['wait'] }}</small></figcaption>
+            </figure>
+        @endif
     </main>
 
     <script>

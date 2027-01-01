@@ -15,6 +15,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('events', EventController::class)
         ->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']);
 
+    Route::get('events/{event}/video', \App\Http\Controllers\VideoController::class)->name('events.video');
     Route::get('events/{event}/scan', [CheckInController::class, 'index'])->name('events.scan');
     Route::post('events/{event}/scan', [CheckInController::class, 'store'])->name('events.checkin');
     Route::post('events/{event}/guests', [InvitationController::class, 'add'])->name('guests.add');

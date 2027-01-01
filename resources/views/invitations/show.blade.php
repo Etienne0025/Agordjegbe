@@ -1,1 +1,1 @@
-@include('invitations._card', ['guest' => null, 'action' => route('guests.store', $event)])
+@include('invitations._player', ['guest' => null, 'action' => route('guests.store', $event)])

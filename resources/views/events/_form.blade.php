@@ -73,6 +73,9 @@
                 @endif
             </div>
         @endforeach
+        <label class="f" id="age-field">Âge fêté (facultatif)
+            <input type="number" name="age" min="1" max="130" value="{{ old('age', $event?->age) }}">
+        </label>
         <label class="f full">Quelques mots (histoire, message)
             <textarea name="story" rows="3">{{ old('story', $event?->story) }}</textarea>
         </label>
@@ -111,6 +114,16 @@
             <input name="contacts" value="{{ old('contacts', $event?->contacts) }}">
         </label>
     </div>
+</fieldset>
+
+<fieldset>
+    <legend>Grande photo (pour la vidéo)</legend>
+    <label class="f" style="clear:both">Photo en hauteur : le couple, la personne fêtée…
+        <input type="file" name="cover_photo" accept="image/*">
+    </label>
+    @if ($event?->cover_photo)
+        <img src="{{ asset('storage/'.$event->cover_photo) }}" alt="" style="max-width:140px;margin-top:.8rem;border-radius:12px">
+    @endif
 </fieldset>
 
 <fieldset>
@@ -236,7 +249,7 @@
         if (!input.files[0]) return;
         try {
             const bmp = await createImageBitmap(input.files[0]);
-            const scale = Math.min(1, (input.name === 'card_image' ? 1600 : 1000) / Math.max(bmp.width, bmp.height));
+            const scale = Math.min(1, (['card_image', 'cover_photo'].includes(input.name) ? 1600 : 1000) / Math.max(bmp.width, bmp.height));
             const canvas = document.createElement('canvas');
             canvas.width = bmp.width * scale;
             canvas.height = bmp.height * scale;
@@ -274,4 +287,11 @@
     };
     document.querySelectorAll('[name=type]').forEach(r => r.addEventListener('change', filterTemplates));
     filterTemplates();
+</script>
+
+<script>
+    const ageField = () => document.getElementById('age-field').style.display =
+        document.querySelector('[name=type]:checked').value === 'anniversaire' ? '' : 'none';
+    document.querySelectorAll('[name=type]').forEach(r => r.addEventListener('change', ageField));
+    ageField();
 </script>

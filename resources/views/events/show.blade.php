@@ -41,6 +41,7 @@
                     <button type="button" class="sh-btn" data-copy="{{ route('invitations.shared', $event) }}">Copier le lien</button>
                     <a class="sh-btn" target="_blank" href="{{ route('invitations.shared', $event) }}">Voir l’invitation</a>
                 @endif
+                <a class="sh-btn" href="{{ route('events.video', $event) }}">Vidéo</a>
                 <a class="sh-btn" href="{{ route('events.edit', $event) }}">Modifier</a>
                 <form method="POST" action="{{ route('events.destroy', $event) }}" onsubmit="return confirm('Supprimer cet événement et tous ses invités ?')">
                     @csrf

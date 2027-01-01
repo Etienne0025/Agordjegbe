@@ -84,6 +84,8 @@ class EventController extends Controller
             'person1_photo' => 'nullable|image|max:2048',
             'person2_photo' => 'nullable|image|max:2048',
             'card_image' => 'nullable|image|max:2048',
+            'cover_photo' => 'nullable|image|max:2048',
+            'age' => 'nullable|integer|min:1|max:130',
             'template' => 'required|in:'.implode(',', \App\Support\Templates::keys()),
             'story' => 'nullable|string|max:1000',
             'program' => 'nullable|string|max:1000',
@@ -104,7 +106,7 @@ class EventController extends Controller
     {
         $data['requires_approval'] = $request->boolean('requires_approval');
 
-        foreach (['person1_photo', 'person2_photo', 'card_image'] as $field) {
+        foreach (['person1_photo', 'person2_photo', 'card_image', 'cover_photo'] as $field) {
             unset($data[$field]);
 
             if ($request->hasFile($field)) {
